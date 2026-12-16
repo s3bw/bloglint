@@ -230,12 +230,12 @@ var Rules = []Rule{
 		Check:       repeatedWord,
 	},
 	{
-		ID: "heading-case", Severity: Info, Style: true,
+		ID: "heading-case", Severity: Info, Tier: Style,
 		Description: "headings in Title Case",
 		Check:       headingCase,
 	},
 	{
-		ID: "learnt", Severity: Info, Style: true,
+		ID: "learnt", Severity: Info, Tier: Style,
 		Description: `"learnt", not "learned"`,
 		Check: find(`(?i)\b(learned)(?: ([a-z]+))?\b`, 1,
 			func(m []string) string {
@@ -246,7 +246,7 @@ var Rules = []Rule{
 			}),
 	},
 	{
-		ID: "oxford-comma", Severity: Info, Style: true,
+		ID: "oxford-comma", Severity: Info, Tier: Style,
 		Description: "no serial (Oxford) comma",
 		Check: find(`(?i)\b[a-z'-]+, [a-z'-]+(,) (and|or) ([a-z'-]+)\b`, 1,
 			func(m []string) string {
@@ -255,6 +255,46 @@ var Rules = []Rule{
 				}
 				return fmt.Sprintf(`house style: no comma before "%s" in a list`, m[2])
 			}),
+	},
+	{
+		ID: "weak-opener", Severity: Hint, Tier: Habits,
+		Description: `sentences opening with "So", "But", "Also", "Now"...`,
+		Check: find(sentenceStart+`(So|But|And|Also|Now|Then)\b`, 1,
+			func(m []string) string { return fmt.Sprintf(`opener "%s": you usually cut these when editing`, m[1]) }),
+	},
+	{
+		ID: "i-opener", Severity: Hint, Tier: Habits,
+		Description: `sentences opening with "I"`,
+		Check: find(sentenceStart+`(I(?:'ve|'m|'d|'ll)?)\b`, 1,
+			msg(`sentence starts with "I": try leading with the idea`)),
+	},
+	{
+		ID: "filler", Severity: Hint, Tier: Habits,
+		Description: "filler words (also, even, just, really, very...)",
+		Check: find(`(?i)\b(also|even|just|really|very|actually|basically|simply|literally|quite)\b(?: ([a-z]+))?`, 1,
+			func(m []string) string {
+				if strings.EqualFold(m[1], "even") && evenConjunction[strings.ToLower(m[2])] {
+					return "" // "even though", "even if"
+				}
+				return fmt.Sprintf(`filler "%s": does the sentence need it?`, strings.ToLower(m[1]))
+			}),
+	},
+	{
+		ID: "dash-aside", Severity: Hint, Tier: Habits,
+		Description: `spaced hyphen used as a dash ("this - and that")`,
+		Check: find(`[A-Za-z0-9,)'"](\x20[-–]\x20)[A-Za-z(]`, 1,
+			msg(`dash aside: use a comma, colon or full stop`)),
+	},
+	{
+		ID: "parenthetical", Severity: Hint, Tier: Habits,
+		Description: "long parenthetical asides",
+		Check: find(`(\([a-z][^()\n]{20,}\))`, 1,
+			msg(`parenthetical aside: work it into the sentence or cut it`)),
+	},
+	{
+		ID: "long-sentence", Severity: Hint, Tier: Habits,
+		Description: "sentences over 35 words",
+		Check:       longSentences,
 	},
 }
 
@@ -351,6 +391,33 @@ var (
 	headingLine  = regexp.MustCompile(`(?m)^#{1,6}[ \t]+(.+?)[ \t#]*$`)
 	headingWord  = regexp.MustCompile(`[A-Za-z][A-Za-z'’]*`)
 )
+
+// sentenceStart matches the start of the text, a paragraph or list item, or
+// the gap after a sentence's closing punctuation.
+const sentenceStart = `(?:\A|[.!?]["')]?\s+|\n[ \t]*\n[ \t]*|(?m:^)[ \t]*(?:[-*+]|\d+\.)[ \t]+)`
+
+var (
+	evenConjunction = set("though", "if", "when", "so")
+
+	sentenceEnd = regexp.MustCompile(`[.!?]+["')]?(?:\s|$)|\n[ \t]*\n`)
+	maxWords    = 35
+)
+
+// longSentences flags sentences of more than maxWords words.
+func longSentences(text string) []Finding {
+	var out []Finding
+	start := 0
+	ends := append(sentenceEnd.FindAllStringIndex(text, -1), []int{len(text), len(text)})
+	for _, e := range ends {
+		s := text[start:e[0]]
+		if n := len(strings.Fields(s)); n > maxWords {
+			lead := len(s) - len(strings.TrimLeft(s, " \t\n"))
+			out = append(out, Finding{start + lead, e[0], fmt.Sprintf(`long sentence (%d words): split it?`, n)})
+		}
+		start = e[1]
+	}
+	return out
+}
 
 // headingLevel flags headings other than ###, allowing deeper levels only
 // directly beneath their parent: ### then ####, never ## or a skipped level.

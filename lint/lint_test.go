@@ -142,7 +142,7 @@ var cases = []struct {
 func TestRules(t *testing.T) {
 	var rules []Rule
 	for _, r := range Rules {
-		if !r.Style {
+		if r.Tier == Core {
 			rules = append(rules, r)
 		}
 	}
@@ -179,13 +179,53 @@ var styleCases = []struct {
 func TestStyleRules(t *testing.T) {
 	var style []Rule
 	for _, r := range Rules {
-		if r.Style {
+		if r.Tier == Style {
 			style = append(style, r)
 		}
 	}
 	for _, c := range styleCases {
 		var got []string
 		for _, d := range Lint(c.text, style) {
+			got = append(got, d.Rule)
+		}
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%q\n  got  %v\n  want %v", c.text, got, c.want)
+		}
+	}
+}
+
+var habitCases = []struct {
+	text string
+	want []string
+}{
+	{"It works. So we ship it.", []string{"weak-opener"}},
+	{"So far it works.", []string{"weak-opener"}},
+	{"We ship it, so it works.", nil},
+	{"- But not always", []string{"weak-opener"}},
+	{"I think it works. Tests pass.", []string{"i-opener"}},
+	{"It works. I've checked.", []string{"i-opener"}},
+	{"Do I think so?", nil},
+	{"It's just a test.", []string{"filler"}},
+	{"Even though it works, we wait.", nil},
+	{"the result - and the cost", []string{"dash-aside"}},
+	{"- a list item", nil},
+	{"a well-known name", nil},
+	{"the fix (which took far longer than expected) landed", []string{"parenthetical"}},
+	{"the fix (v2) landed", nil},
+	{strings.Repeat("word ", 36) + "end.", []string{"long-sentence"}},
+	{strings.Repeat("word ", 30) + "end.", nil},
+}
+
+func TestHabitRules(t *testing.T) {
+	var habits []Rule
+	for _, r := range Rules {
+		if r.Tier == Habits {
+			habits = append(habits, r)
+		}
+	}
+	for _, c := range habitCases {
+		var got []string
+		for _, d := range Lint(c.text, habits) {
 			got = append(got, d.Rule)
 		}
 		if strings.Join(got, ",") != strings.Join(c.want, ",") {

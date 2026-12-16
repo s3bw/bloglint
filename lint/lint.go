@@ -34,6 +34,14 @@ func (s Severity) String() string {
 
 func (s Severity) MarshalJSON() ([]byte, error) { return json.Marshal(s.String()) }
 
+type Tier string
+
+const (
+	Core   Tier = ""
+	Style  Tier = "style"  // house-style choices rather than mistakes
+	Habits Tier = "habits" // things I tend to cut when editing a draft
+)
+
 // Rule is a single check. Check receives masked text, where everything that
 // is not prose has been replaced by spaces.
 type Rule struct {
@@ -43,9 +51,9 @@ type Rule struct {
 	// SkipQuotes also hides blockquotes and "quoted text", for rules
 	// that should not correct other people's words.
 	SkipQuotes bool
-	// Style rules enforce house-style choices rather than catch mistakes.
-	// They only run when asked for.
-	Style bool
+	// Tier groups opt-in rules. Rules with no tier always run; the others
+	// only run when their tier is asked for.
+	Tier  Tier
 	Check func(text string) []Finding
 }
 

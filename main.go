@@ -26,6 +26,7 @@ func run() int {
 	format := flag.String("format", "text", "output format: text or json")
 	stats := flag.Bool("stats", false, "print a count of findings per rule")
 	style := flag.Bool("style", false, "also run house-style rules (see -list-rules)")
+	habits := flag.Bool("habits", false, "also run rules for things I cut when editing drafts")
 	disable := flag.String("disable", "", "comma-separated rules to skip")
 	only := flag.String("only", "", "comma-separated rules to run")
 	listRules := flag.Bool("list-rules", false, "list the rules and exit")
@@ -39,15 +40,16 @@ func run() int {
 	if *listRules {
 		for _, r := range lint.Rules {
 			tier := ""
-			if r.Style {
-				tier = " (style)"
+			if r.Tier != lint.Core {
+				tier = " (" + string(r.Tier) + ")"
 			}
 			fmt.Printf("%-16s %-8s %s%s\n", r.ID, r.Severity, r.Description, tier)
 		}
 		return 0
 	}
 
-	rules, err := selectRules(*only, *disable, *style)
+	tiers := map[lint.Tier]bool{lint.Core: true, lint.Style: *style, lint.Habits: *habits}
+	rules, err := selectRules(*only, *disable, tiers)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bloglint:", err)
 		return 2
@@ -121,9 +123,9 @@ func run() int {
 	return 0
 }
 
-// selectRules picks the rules to run. Style rules run with -style, or when
-// named in -only.
-func selectRules(only, disable string, style bool) ([]lint.Rule, error) {
+// selectRules picks the rules to run. Opt-in tiers run when switched on, and
+// any rule runs when named in -only.
+func selectRules(only, disable string, tiers map[lint.Tier]bool) ([]lint.Rule, error) {
 	known := map[string]bool{}
 	for _, r := range lint.Rules {
 		known[r.ID] = true
@@ -151,7 +153,7 @@ func selectRules(only, disable string, style bool) ([]lint.Rule, error) {
 	}
 	var rules []lint.Rule
 	for _, r := range lint.Rules {
-		wanted := on[r.ID] || len(on) == 0 && (style || !r.Style)
+		wanted := on[r.ID] || len(on) == 0 && tiers[r.Tier]
 		if wanted && !off[r.ID] {
 			rules = append(rules, r)
 		}

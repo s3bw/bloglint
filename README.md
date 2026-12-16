@@ -17,6 +17,7 @@ and Pelican metadata (except `Title` and `Summary`) are ignored.
     bloglint post.md                   # file:line:col: severity rule: message  (matched text)
     bloglint -stats content/           # count findings per rule
     bloglint -style content/           # also run the house-style rules
+    bloglint -habits inprogress/       # also flag things I cut when editing
     bloglint -only its,spelling post.md
     bloglint -disable proper-noun post.md
     bloglint -format json - < post.md  # read stdin, write JSON (used by Neovim)
@@ -59,6 +60,21 @@ These enforce choices rather than catch mistakes, so they only run with
 | `heading-case`    | info     | Headings in Title Case ("Setting Up the Board")      |
 | `learnt`          | info     | "learnt", not "learned"                              |
 | `oxford-comma`    | info     | No serial comma ("a, b and c")                       |
+
+### Editing habits
+
+Found by comparing 15 drafts in `inprogress/` with their published
+versions: these are the patterns I cut most when editing. They're hints,
+for a self-edit pass, and only run with `-habits`.
+
+| Rule            | Cut when editing | Flags                                         |
+|-----------------|------------------|-----------------------------------------------|
+| `weak-opener`   | −71%             | Sentences opening "So", "But", "Also", "Now"… |
+| `i-opener`      | −66%             | Sentences opening "I", "I've", "I'm"          |
+| `parenthetical` | −65%             | Parenthetical asides over 20 characters       |
+| `filler`        | −32%             | also, even, just, really, very, actually…     |
+| `dash-aside`    | −29%             | A spaced hyphen used as a dash: "this - that" |
+| `long-sentence` | −16%             | Sentences over 35 words                       |
 
 ## Silencing a finding
 
