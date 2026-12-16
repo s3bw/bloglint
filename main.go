@@ -25,6 +25,7 @@ func main() {
 func run() int {
 	format := flag.String("format", "text", "output format: text or json")
 	stats := flag.Bool("stats", false, "print a count of findings per rule")
+	style := flag.Bool("style", false, "also run house-style rules (see -list-rules)")
 	disable := flag.String("disable", "", "comma-separated rules to skip")
 	only := flag.String("only", "", "comma-separated rules to run")
 	listRules := flag.Bool("list-rules", false, "list the rules and exit")
@@ -37,12 +38,16 @@ func run() int {
 
 	if *listRules {
 		for _, r := range lint.Rules {
-			fmt.Printf("%-16s %-8s %s\n", r.ID, r.Severity, r.Description)
+			tier := ""
+			if r.Style {
+				tier = " (style)"
+			}
+			fmt.Printf("%-16s %-8s %s%s\n", r.ID, r.Severity, r.Description, tier)
 		}
 		return 0
 	}
 
-	rules, err := selectRules(*only, *disable)
+	rules, err := selectRules(*only, *disable, *style)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bloglint:", err)
 		return 2
@@ -116,7 +121,9 @@ func run() int {
 	return 0
 }
 
-func selectRules(only, disable string) ([]lint.Rule, error) {
+// selectRules picks the rules to run. Style rules run with -style, or when
+// named in -only.
+func selectRules(only, disable string, style bool) ([]lint.Rule, error) {
 	known := map[string]bool{}
 	for _, r := range lint.Rules {
 		known[r.ID] = true
@@ -144,7 +151,8 @@ func selectRules(only, disable string) ([]lint.Rule, error) {
 	}
 	var rules []lint.Rule
 	for _, r := range lint.Rules {
-		if (len(on) == 0 || on[r.ID]) && !off[r.ID] {
+		wanted := on[r.ID] || len(on) == 0 && (style || !r.Style)
+		if wanted && !off[r.ID] {
 			rules = append(rules, r)
 		}
 	}

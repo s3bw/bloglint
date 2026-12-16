@@ -50,7 +50,7 @@ var Rules = []Rule{
 		Check: all(
 			find(`\b(Finally|However|Namely|Alternatively|Additionally|Furthermore|Moreover|Therefore|Also|Firstly|Secondly|Thirdly|Lastly|First|Second|Third|Instead|Similarly|Otherwise|Meanwhile|Again|Basically|Essentially|Ultimately|Overall|Unfortunately|Interestingly|Thus|Hence)\s*(;)`, 2,
 				func(m []string) string { return fmt.Sprintf(`use a comma after "%s"`, m[1]) }),
-			find(`(?i)\b(include|includes|including|following|follows|such as|for example|e\.g\.|the (?:truth|thing|reason|problem|point|question|answer|idea|result|catch) is)\s*(;)`, 2,
+			find(`(?i)\b(include|includes|including|following|follows|as follows|below|like|such as|for example|e\.g\.|the (?:truth|thing|reason|problem|point|question|answer|idea|result|catch) is)\s*(;)`, 2,
 				msg(`use a colon to introduce what follows`)),
 			find(`(;)[ \t]*\n(?:[ \t]*\n)?[ \t]*(?:[-*+]|\d+\.)[ \t]`, 1,
 				msg(`use a colon before a list`)),
@@ -67,6 +67,49 @@ var Rules = []Rule{
 				}
 				return fmt.Sprintf(`hyphenate the compound modifier: "%s"`, strings.ReplaceAll(phrase, " ", "-"))
 			}),
+	},
+	{
+		ID: "that-who", Severity: Warning, SkipQuotes: true,
+		Description: `"that" referring to people ("engineers that" → "engineers who")`,
+		Check: find(`(?i)(?:\b([a-z]+) )?(?:\b([a-z]+) )?\b(people|person|someone|somebody|anyone|anybody|everyone|everybody|nobody|no one|engineers?|developers?|programmers?|managers?|leaders?|users?|candidates?|members?|employees?|colleagues?|customers?|clients?|founders?|investors?|interviewers?|students?|readers?|players?|individuals?|humans?|men|women|children|friends?|those) (that)\b`, 4,
+			func(m []string) string {
+				if tellVerbs[strings.ToLower(m[1])] || tellVerbs[strings.ToLower(m[2])] {
+					return "" // "convince (software) engineers that testing matters"
+				}
+				return fmt.Sprintf(`for people, use "who": "%s who"`, m[3])
+			}),
+	},
+	{
+		ID: "closed-compound", Severity: Warning,
+		Description: `compounds written as one word ("code base" → "codebase")`,
+		Check: substitute(map[string]string{
+			"code base": "codebase", "code-base": "codebase", "code bases": "codebases",
+			"team mate": "teammate", "team-mate": "teammate", "team mates": "teammates", "team-mates": "teammates",
+			"work flow": "workflow", "work flows": "workflows", "time line": "timeline", "time lines": "timelines",
+			"screen shot": "screenshot", "screen shots": "screenshots", "key word": "keyword", "key words": "keywords",
+			"book shelf": "bookshelf", "home page": "homepage", "file name": "filename", "file names": "filenames",
+		}, false, func(orig, repl string) string { return fmt.Sprintf(`write "%s"`, repl) }),
+	},
+	{
+		ID: "phrasal-hyphen", Severity: Warning,
+		Description: `hyphenated phrasal verbs ("come-up with" → "come up with")`,
+		Check: all(
+			// Never nouns, so always wrong.
+			find(`(?i)\b((?:come|came|coming|figure|figured|figuring|find|found|finding|carry|carried|carrying|wrap|wrapped|wrapping|end|ended|ending|turn|turned|turning|give|gave|giving)-(?:up|out|in|off|down|over|through|back))\b`, 1,
+				func(m []string) string {
+					return fmt.Sprintf(`no hyphen in the verb: "%s"`, strings.Replace(m[1], "-", " ", 1))
+				}),
+			// Nouns when hyphenated ("a follow-up"), so only after a verb cue.
+			find(`(?i)\b(?:to|will|can|could|should|would|must|might|may|don't|didn't|doesn't|won't|can't|cannot|let's|please|we|i|you|they|[a-z]+'ll) ((?:set|check|log|sign|follow|break|work|pick|roll|clean|show|back|look|hand|kick|write|drop|start|tear)-(?:up|out|in|off|down|over|through|back))\b`, 1,
+				func(m []string) string {
+					return fmt.Sprintf(`as a verb, no hyphen: "%s"`, strings.Replace(m[1], "-", " ", 1))
+				}),
+		),
+	},
+	{
+		ID: "heading-level", Severity: Warning,
+		Description: "subheadings are ### (#### only nested under ###)",
+		Check:       headingLevel,
 	},
 	{
 		ID: "split-word", Severity: Error,
@@ -186,6 +229,33 @@ var Rules = []Rule{
 		Description: `repeated word ("the the")`,
 		Check:       repeatedWord,
 	},
+	{
+		ID: "heading-case", Severity: Info, Style: true,
+		Description: "headings in Title Case",
+		Check:       headingCase,
+	},
+	{
+		ID: "learnt", Severity: Info, Style: true,
+		Description: `"learnt", not "learned"`,
+		Check: find(`(?i)\b(learned)(?: ([a-z]+))?\b`, 1,
+			func(m []string) string {
+				if learnedAdjective[strings.ToLower(m[2])] {
+					return "" // "learned helplessness"
+				}
+				return `house style: "learnt"`
+			}),
+	},
+	{
+		ID: "oxford-comma", Severity: Info, Style: true,
+		Description: "no serial (Oxford) comma",
+		Check: find(`(?i)\b[a-z'-]+, [a-z'-]+(,) (and|or) ([a-z'-]+)\b`, 1,
+			func(m []string) string {
+				if clauseStart[strings.ToLower(m[3])] {
+					return "" // "it fails, we retry, and then"
+				}
+				return fmt.Sprintf(`house style: no comma before "%s" in a list`, m[2])
+			}),
+	},
 }
 
 var (
@@ -253,6 +323,89 @@ func britishIze(text string) []Finding {
 			continue
 		}
 		out = append(out, Finding{loc[0], loc[1], britishMsg("", stem+"is"+suffix)})
+	}
+	return out
+}
+
+var (
+	// Verbs that take "that" as a conjunction after a person:
+	// "tell people that", "convince engineers that".
+	tellVerbs = set("tell", "tells", "told", "telling", "convince", "convinces", "convinced", "convincing",
+		"remind", "reminds", "reminded", "show", "shows", "showed", "shown", "teach", "teaches", "taught",
+		"assure", "assures", "assured", "warn", "warns", "warned", "inform", "informs", "informed",
+		"persuade", "persuades", "persuaded", "promise", "promises", "promised", "reassure", "reassures",
+		"reassured", "ask", "asks", "asked", "notify", "notifies", "notified", "advise", "advises", "advised",
+		"signal", "signals", "prove", "proves", "proved")
+
+	learnedAdjective = set("helplessness", "behaviour", "behaviours", "behavior", "response", "responses",
+		"model", "models", "representation", "representations", "embeddings", "weights", "parameters", "friend",
+		"colleague", "scholar", "society", "societies")
+
+	clauseStart = set("then", "so", "we", "i", "you", "they", "it", "he", "she", "this", "that", "there", "now")
+
+	// Lowercase in Title Case unless first or last.
+	titleSmall = set("a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet", "as", "at", "by", "in",
+		"of", "on", "per", "to", "via", "vs", "from", "into", "onto", "with", "than")
+
+	headingMarks = regexp.MustCompile(`(?m)^(#{1,6})[ \t]+\S`)
+	headingLine  = regexp.MustCompile(`(?m)^#{1,6}[ \t]+(.+?)[ \t#]*$`)
+	headingWord  = regexp.MustCompile(`[A-Za-z][A-Za-z'’]*`)
+)
+
+// headingLevel flags headings other than ###, allowing deeper levels only
+// directly beneath their parent: ### then ####, never ## or a skipped level.
+func headingLevel(text string) []Finding {
+	var out []Finding
+	prev := 0
+	for _, loc := range headingMarks.FindAllStringSubmatchIndex(text, -1) {
+		level := loc[3] - loc[2]
+		switch {
+		case level < 3:
+			out = append(out, Finding{loc[2], loc[3], fmt.Sprintf(`subheadings use ###, not %s`, strings.Repeat("#", level))})
+			continue
+		case level > 3 && level > prev+1:
+			want := strings.Repeat("#", max(prev+1, 3))
+			out = append(out, Finding{loc[2], loc[3], fmt.Sprintf(`heading skips a level: use %s here`, want)})
+			continue
+		}
+		prev = level
+	}
+	return out
+}
+
+func codeLike(s string, start, end int) bool {
+	near := func(i int) bool { return i >= 0 && i < len(s) && strings.ContainsRune("._()", rune(s[i])) }
+	return near(start-1) || near(end) && (s[end] != '.' || end+1 < len(s) && unicode.IsLetter(rune(s[end+1])))
+}
+
+// headingCase flags Markdown headings that aren't in Title Case.
+func headingCase(text string) []Finding {
+	var out []Finding
+	for _, loc := range headingLine.FindAllStringSubmatchIndex(text, -1) {
+		start, end := loc[2], loc[3]
+		h := text[start:end]
+		words := headingWord.FindAllStringIndex(h, -1)
+		fixed := []byte(h)
+		changed := false
+		for i, w := range words {
+			word := h[w[0]:w[1]]
+			// Leave names like macOS, iPhone and gRPC, and code like
+			// dict.setdefault or snake_case, alone.
+			if strings.IndexFunc(word[1:], unicode.IsUpper) >= 0 || codeLike(h, w[0], w[1]) {
+				continue
+			}
+			first, last := i == 0, i == len(words)-1
+			afterColon := i > 0 && strings.Contains(h[words[i-1][1]:w[0]], ":")
+			small := titleSmall[strings.ToLower(word)] && !first && !last && !afterColon
+			if small || unicode.IsUpper(rune(word[0])) {
+				continue
+			}
+			fixed[w[0]] = byte(unicode.ToUpper(rune(word[0])))
+			changed = true
+		}
+		if changed {
+			out = append(out, Finding{start, end, fmt.Sprintf(`Title Case: "%s"`, fixed)})
+		}
 	}
 	return out
 }

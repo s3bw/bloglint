@@ -95,6 +95,33 @@ var cases = []struct {
 	{"I know that that is true.", nil},
 	{"The end\n\nThe next paragraph", nil},
 
+	// that-who
+	{"Engineers that avoid failure don't learn.", []string{"that-who"}},
+	{"aware of colleagues\nthat are feeling stretched", []string{"that-who"}},
+	{"It reminds software engineers that we have them.", nil},
+	{"the one that suited me", nil},
+	{"teams that ship often", nil},
+	{"> the developer that wrote this\n", nil},
+
+	// closed-compound
+	{"As the code base grows", []string{"closed-compound"}},
+	{"with team mates of varying experience", []string{"closed-compound"}},
+
+	// phrasal-hyphen
+	{"Loan sharks come-up with guesses", []string{"phrasal-hyphen"}},
+	{"we need to set-up the server", []string{"phrasal-hyphen"}},
+	{"a follow-up meeting", nil},
+	{"a start-up company", nil},
+
+	// semicolon, extended
+	{"ask questions like; how would you design it", []string{"semicolon"}},
+
+	// heading-level
+	{"## Objects\n", []string{"heading-level"}},
+	{"### Section\n\n#### Sub-section\n", nil},
+	{"#### Sports\n\n### Apple\n", []string{"heading-level"}},
+	{"### A\n\n##### Too Deep\n", []string{"heading-level"}},
+
 	// masking
 	{"Use `it's own` in code.", nil},
 	{"```\nits a python thing\n```\n", nil},
@@ -113,9 +140,52 @@ var cases = []struct {
 }
 
 func TestRules(t *testing.T) {
+	var rules []Rule
+	for _, r := range Rules {
+		if !r.Style {
+			rules = append(rules, r)
+		}
+	}
 	for _, c := range cases {
 		var got []string
-		for _, d := range Lint(c.text, Rules) {
+		for _, d := range Lint(c.text, rules) {
+			got = append(got, d.Rule)
+		}
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%q\n  got  %v\n  want %v", c.text, got, c.want)
+		}
+	}
+}
+
+var styleCases = []struct {
+	text string
+	want []string
+}{
+	{"### Setting up the board\n", []string{"heading-case"}},
+	{"### Long-term risks\n", []string{"heading-case"}},
+	{"### Setting Up the Board\n", nil},
+	{"### Is It a Star Sign or an LLM?\n", nil},
+	{"### Localisation Built-In\n", nil},
+	{"### Localisation built-in\n", []string{"heading-case"}},
+	{"### Using macOS and gRPC\n", nil},
+	{"### Dict.setdefault\n", nil},
+	{"I learned it the hard way.", []string{"learnt"}},
+	{"a case of learned helplessness", nil},
+	{"tickets, souvenirs, and entrance fees", []string{"oxford-comma"}},
+	{"tickets, souvenirs and entrance fees", nil},
+	{"it fails, we retry, and then give up", nil},
+}
+
+func TestStyleRules(t *testing.T) {
+	var style []Rule
+	for _, r := range Rules {
+		if r.Style {
+			style = append(style, r)
+		}
+	}
+	for _, c := range styleCases {
+		var got []string
+		for _, d := range Lint(c.text, style) {
 			got = append(got, d.Rule)
 		}
 		if strings.Join(got, ",") != strings.Join(c.want, ",") {

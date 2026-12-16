@@ -43,7 +43,10 @@ type Rule struct {
 	// SkipQuotes also hides blockquotes and "quoted text", for rules
 	// that should not correct other people's words.
 	SkipQuotes bool
-	Check      func(text string) []Finding
+	// Style rules enforce house-style choices rather than catch mistakes.
+	// They only run when asked for.
+	Style bool
+	Check func(text string) []Finding
 }
 
 // Finding is a byte range in the text with a message.

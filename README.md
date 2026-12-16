@@ -16,6 +16,7 @@ and Pelican metadata (except `Title` and `Summary`) are ignored.
     bloglint content/                  # lint every .md file under content/
     bloglint post.md                   # file:line:col: severity rule: message  (matched text)
     bloglint -stats content/           # count findings per rule
+    bloglint -style content/           # also run the house-style rules
     bloglint -only its,spelling post.md
     bloglint -disable proper-noun post.md
     bloglint -format json - < post.md  # read stdin, write JSON (used by Neovim)
@@ -39,10 +40,25 @@ It exits with 1 if anything was found, 0 if the files are clean and 2 on error.
 | `possessive`      | hint     | "the teams ability"                                  |
 | `then-than`       | error    | "better then"                                        |
 | `advice`          | error    | "their advise", "I would advice"                     |
+| `that-who`        | warning  | "Engineers that avoid failure"                       |
+| `closed-compound` | warning  | "code base", "team mate"                             |
+| `phrasal-hyphen`  | warning  | "come-up with", "need to set-up"                     |
+| `heading-level`   | warning  | `##` subheadings; `####` not nested under `###`      |
 | `spelling`        | error    | recieve, habbit, tricker, dependant...               |
 | `proper-noun`     | warning  | python, Github, Linkedin, kubernetes...              |
 | `british`         | warning  | color, modeling, -ize (not in quotes or blockquotes) |
 | `repeated-word`   | error    | "good be be familiar"                                |
+
+### House style
+
+These enforce choices rather than catch mistakes, so they only run with
+`-style` (or when named in `-only`).
+
+| Rule              | Severity | Enforces                                             |
+|-------------------|----------|------------------------------------------------------|
+| `heading-case`    | info     | Headings in Title Case ("Setting Up the Board")      |
+| `learnt`          | info     | "learnt", not "learned"                              |
+| `oxford-comma`    | info     | No serial comma ("a, b and c")                       |
 
 ## Silencing a finding
 
@@ -62,7 +78,7 @@ buffer through stdin so that unsaved edits get checked too:
 lint.linters.bloglint = {
   cmd = "bloglint",
   stdin = true,
-  args = { "-format", "json", "-" },
+  args = { "-style", "-format", "json", "-" },
   ignore_exitcode = true,
   parser = function(output)
     local ok, results = pcall(vim.json.decode, output)
