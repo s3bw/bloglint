@@ -112,6 +112,29 @@ var Rules = []Rule{
 		Check:       headingLevel,
 	},
 	{
+		ID: "parenthetical", Severity: Warning, SkipQuotes: true,
+		Description: "long parenthetical asides",
+		Check: find(`(\([a-z][^()\n]{20,}\))`, 1,
+			msg(`parenthetical aside: move it to a footnote ([^1])`)),
+	},
+	{
+		ID: "weak-opener", Severity: Info,
+		Description: `sentences opening with "So", "But", "Also", "Now"... (warning in a section's first paragraph)`,
+		Check:       weakOpeners,
+	},
+	{
+		ID: "i-first-sentence", Severity: Error,
+		Description: `a post (or its Summary) starting with "I"`,
+		Check: func(text string) []Finding {
+			return openers(text, iOpener, func(o opener) string {
+				if !o.firstSentence {
+					return ""
+				}
+				return `don't open a post with "I": lead with the idea`
+			})
+		},
+	},
+	{
 		ID: "split-word", Severity: Error,
 		Description: "single words wrongly split or hyphenated",
 		Check: substitute(map[string]string{
@@ -257,16 +280,16 @@ var Rules = []Rule{
 			}),
 	},
 	{
-		ID: "weak-opener", Severity: Hint, Tier: Habits,
-		Description: `sentences opening with "So", "But", "Also", "Now"...`,
-		Check: find(sentenceStart+`(So|But|And|Also|Now|Then)\b`, 1,
-			func(m []string) string { return fmt.Sprintf(`opener "%s": you usually cut these when editing`, m[1]) }),
-	},
-	{
 		ID: "i-opener", Severity: Hint, Tier: Habits,
 		Description: `sentences opening with "I"`,
-		Check: find(sentenceStart+`(I(?:'ve|'m|'d|'ll)?)\b`, 1,
-			msg(`sentence starts with "I": try leading with the idea`)),
+		Check: func(text string) []Finding {
+			return openers(text, iOpener, func(o opener) string {
+				if o.firstSentence {
+					return "" // i-first-sentence covers it
+				}
+				return `sentence starts with "I": try leading with the idea`
+			})
+		},
 	},
 	{
 		ID: "filler", Severity: Hint, Tier: Habits,
@@ -284,12 +307,6 @@ var Rules = []Rule{
 		Description: `spaced hyphen used as a dash ("this - and that")`,
 		Check: find(`[A-Za-z0-9,)'"](\x20[-–]\x20)[A-Za-z(]`, 1,
 			msg(`dash aside: use a comma, colon or full stop`)),
-	},
-	{
-		ID: "parenthetical", Severity: Hint, Tier: Habits,
-		Description: "long parenthetical asides",
-		Check: find(`(\([a-z][^()\n]{20,}\))`, 1,
-			msg(`parenthetical aside: work it into the sentence or cut it`)),
 	},
 	{
 		ID: "long-sentence", Severity: Hint, Tier: Habits,
@@ -362,7 +379,7 @@ func britishIze(text string) []Finding {
 		if izeExclude[strings.ToLower(stem)+"ize"] {
 			continue
 		}
-		out = append(out, Finding{loc[0], loc[1], britishMsg("", stem+"is"+suffix)})
+		out = append(out, Finding{Start: loc[0], End: loc[1], Message: britishMsg("", stem+"is"+suffix)})
 	}
 	return out
 }
@@ -392,6 +409,129 @@ var (
 	headingWord  = regexp.MustCompile(`[A-Za-z][A-Za-z'’]*`)
 )
 
+var (
+	weakOpener = regexp.MustCompile(`^(So|But|And|Also|Now|Then)\b`)
+	iOpener    = regexp.MustCompile(`^I(?:'ve|'m|'d|'ll)?\b`)
+	sentenceAt = regexp.MustCompile(`[.!?]["')]?\s+`)
+	listMarker = regexp.MustCompile(`^[ \t]*(?:[-*+]|\d+\.)[ \t]+`)
+)
+
+// opener is a sentence-opening word and where its sentence sits.
+type opener struct {
+	start, end     int
+	word           string
+	firstParagraph bool // the first paragraph of the post, Summary or a section
+	firstSentence  bool // the first sentence of the post body or Summary
+}
+
+// openers finds the sentences opening with re and reports a finding for each
+// one msg returns a message for.
+func openers(text string, re *regexp.Regexp, msg func(opener) string) []Finding {
+	var out []Finding
+	for _, o := range sentenceOpeners(text) {
+		m := re.FindStringIndex(text[o.start:])
+		if m == nil {
+			continue
+		}
+		o.end, o.word = o.start+m[1], text[o.start:o.start+m[1]]
+		if s := msg(o); s != "" {
+			out = append(out, Finding{Start: o.start, End: o.end, Message: s})
+		}
+	}
+	return out
+}
+
+func weakOpeners(text string) []Finding {
+	var out []Finding
+	for _, o := range sentenceOpeners(text) {
+		m := weakOpener.FindStringIndex(text[o.start:])
+		if m == nil {
+			continue
+		}
+		word := text[o.start : o.start+m[1]]
+		f := Finding{Start: o.start, End: o.start + m[1],
+			Message: fmt.Sprintf(`opener "%s": you usually cut these when editing`, word)}
+		if o.firstParagraph {
+			f.Severity = Warning
+			f.Message = fmt.Sprintf(`opener "%s" in a section's first paragraph: lead with the point`, word)
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+func headerContinuation(s string) bool {
+	return strings.HasPrefix(s, "\t") || len(s)-len(strings.TrimLeft(s, " ")) == 4
+}
+
+// sentenceOpeners walks the paragraphs of masked text and returns the
+// offset of each sentence's first word. A Pelican header shows up in masked
+// text as indented lines (the keys are blanked) up to the first empty line;
+// its Summary counts as the post's opening paragraph, as does the first
+// paragraph of the body and of every section.
+func sentenceOpeners(text string) []opener {
+	var out []opener
+	lines := splitLines(text)
+	inHeader := len(lines) > 0 && strings.HasPrefix(lines[0].text, " ") && strings.TrimSpace(lines[0].text) != ""
+	first, postStart := true, true
+	var para []line
+	flush := func() {
+		if len(para) == 0 {
+			return
+		}
+		start, end := para[0].start, para[len(para)-1].end
+		p := text[start:end]
+		hasSentence := strings.ContainsAny(p, ".!?")
+		// Each list item starts a sentence.
+		offs := []int{}
+		for _, l := range para {
+			if m := listMarker.FindStringIndex(l.text); m != nil {
+				offs = append(offs, l.start+m[1])
+			}
+		}
+		lead := len(p) - len(strings.TrimLeft(p, " \t\n"))
+		offs = append([]int{start + lead}, offs...)
+		for _, m := range sentenceAt.FindAllStringIndex(p, -1) {
+			if m[1] < len(p) {
+				offs = append(offs, start+m[1])
+			}
+		}
+		sort.Ints(offs)
+		for i, o := range offs {
+			if i > 0 && o == offs[i-1] {
+				continue
+			}
+			out = append(out, opener{start: o, firstParagraph: first, firstSentence: postStart && i == 0})
+		}
+		if hasSentence {
+			first, postStart = false, false
+		}
+		para = nil
+	}
+	for _, l := range lines {
+		t := strings.TrimSpace(l.text)
+		switch {
+		case inHeader && l.text == "":
+			flush()
+			inHeader, first, postStart = false, true, true
+		case inHeader && t != "" && !headerContinuation(l.text):
+			// A new header key: Title, then Summary. Its blanked "Key: "
+			// leaves a longer indent than a continuation line's four spaces.
+			flush()
+			para = append(para, l)
+		case t == "":
+			flush()
+		case strings.HasPrefix(t, "#"):
+			flush()
+			first = true
+		default:
+			para = append(para, l)
+		}
+	}
+	flush()
+	return out
+}
+
 // sentenceStart matches the start of the text, a paragraph or list item, or
 // the gap after a sentence's closing punctuation.
 const sentenceStart = `(?:\A|[.!?]["')]?\s+|\n[ \t]*\n[ \t]*|(?m:^)[ \t]*(?:[-*+]|\d+\.)[ \t]+)`
@@ -412,7 +552,7 @@ func longSentences(text string) []Finding {
 		s := text[start:e[0]]
 		if n := len(strings.Fields(s)); n > maxWords {
 			lead := len(s) - len(strings.TrimLeft(s, " \t\n"))
-			out = append(out, Finding{start + lead, e[0], fmt.Sprintf(`long sentence (%d words): split it?`, n)})
+			out = append(out, Finding{Start: start + lead, End: e[0], Message: fmt.Sprintf(`long sentence (%d words): split it?`, n)})
 		}
 		start = e[1]
 	}
@@ -428,11 +568,11 @@ func headingLevel(text string) []Finding {
 		level := loc[3] - loc[2]
 		switch {
 		case level < 3:
-			out = append(out, Finding{loc[2], loc[3], fmt.Sprintf(`subheadings use ###, not %s`, strings.Repeat("#", level))})
+			out = append(out, Finding{Start: loc[2], End: loc[3], Message: fmt.Sprintf(`subheadings use ###, not %s`, strings.Repeat("#", level))})
 			continue
 		case level > 3 && level > prev+1:
 			want := strings.Repeat("#", max(prev+1, 3))
-			out = append(out, Finding{loc[2], loc[3], fmt.Sprintf(`heading skips a level: use %s here`, want)})
+			out = append(out, Finding{Start: loc[2], End: loc[3], Message: fmt.Sprintf(`heading skips a level: use %s here`, want)})
 			continue
 		}
 		prev = level
@@ -471,7 +611,7 @@ func headingCase(text string) []Finding {
 			changed = true
 		}
 		if changed {
-			out = append(out, Finding{start, end, fmt.Sprintf(`Title Case: "%s"`, fixed)})
+			out = append(out, Finding{Start: start, End: end, Message: fmt.Sprintf(`Title Case: "%s"`, fixed)})
 		}
 	}
 	return out
@@ -492,7 +632,7 @@ func repeatedWord(text string) []Finding {
 			continue
 		}
 		if strings.ToLower(text[a[0]:a[1]]) == w {
-			out = append(out, Finding{a[0], b[1], fmt.Sprintf(`repeated word "%s"`, w)})
+			out = append(out, Finding{Start: a[0], End: b[1], Message: fmt.Sprintf(`repeated word "%s"`, w)})
 		}
 	}
 	return out
@@ -518,7 +658,7 @@ func find(expr string, group int, msg func(m []string) string) func(string) []Fi
 				}
 			}
 			if s := msg(m); s != "" {
-				out = append(out, Finding{loc[2*group], loc[2*group+1], s})
+				out = append(out, Finding{Start: loc[2*group], End: loc[2*group+1], Message: s})
 			}
 		}
 		return out
@@ -560,7 +700,7 @@ func substitute(table map[string]string, caseSensitive bool, msg func(orig, repl
 					repl = strings.ToUpper(repl[:1]) + repl[1:]
 				}
 			}
-			out = append(out, Finding{loc[0], loc[1], msg(orig, repl)})
+			out = append(out, Finding{Start: loc[0], End: loc[1], Message: msg(orig, repl)})
 		}
 		return out
 	}

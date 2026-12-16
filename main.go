@@ -26,7 +26,7 @@ func run() int {
 	format := flag.String("format", "text", "output format: text or json")
 	stats := flag.Bool("stats", false, "print a count of findings per rule")
 	style := flag.Bool("style", false, "also run house-style rules (see -list-rules)")
-	habits := flag.Bool("habits", false, "also run rules for things I cut when editing drafts")
+	habits := flag.Bool("habits", false, "run the editing-habit rules on every file, not just drafts under an inprogress/ directory")
 	disable := flag.String("disable", "", "comma-separated rules to skip")
 	only := flag.String("only", "", "comma-separated rules to run")
 	listRules := flag.Bool("list-rules", false, "list the rules and exit")
@@ -48,11 +48,17 @@ func run() int {
 		return 0
 	}
 
-	tiers := map[lint.Tier]bool{lint.Core: true, lint.Style: *style, lint.Habits: *habits}
-	rules, err := selectRules(*only, *disable, tiers)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "bloglint:", err)
-		return 2
+	// Editing-habit rules are for drafts: they run on files under an
+	// inprogress/ directory, or everywhere with -habits.
+	ruleSets := map[bool][]lint.Rule{}
+	for _, draft := range []bool{false, true} {
+		tiers := map[lint.Tier]bool{lint.Core: true, lint.Style: *style, lint.Habits: *habits || draft}
+		rules, err := selectRules(*only, *disable, tiers)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "bloglint:", err)
+			return 2
+		}
+		ruleSets[draft] = rules
 	}
 
 	args := flag.Args()
@@ -83,7 +89,7 @@ func run() int {
 			fmt.Fprintln(os.Stderr, "bloglint:", err)
 			return 2
 		}
-		for _, d := range lint.Lint(string(src), rules) {
+		for _, d := range lint.Lint(string(src), ruleSets[isDraft(name)]) {
 			results = append(results, result{name, d})
 		}
 	}
@@ -125,6 +131,21 @@ func run() int {
 
 // selectRules picks the rules to run. Opt-in tiers run when switched on, and
 // any rule runs when named in -only.
+// isDraft reports whether a file is a draft, i.e. under an inprogress/
+// directory.
+func isDraft(name string) bool {
+	abs, err := filepath.Abs(name)
+	if err != nil {
+		abs = name
+	}
+	for _, part := range strings.Split(filepath.ToSlash(abs), "/") {
+		if part == "inprogress" {
+			return true
+		}
+	}
+	return false
+}
+
 func selectRules(only, disable string, tiers map[lint.Tier]bool) ([]lint.Rule, error) {
 	known := map[string]bool{}
 	for _, r := range lint.Rules {

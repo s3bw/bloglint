@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -70,14 +71,14 @@ var cases = []struct {
 	// then-than, advice
 	{"this is better then that", []string{"then-than"}},
 	{"take their advise seriously", []string{"advice"}},
-	{"I would advice against it", []string{"advice"}},
-	{"I would advise against it", nil},
+	{"We would advice against it", []string{"advice"}},
+	{"We would advise against it", nil},
 
 	// spelling
 	{"Recieve the habbit", []string{"spelling", "spelling"}},
 
 	// proper-noun
-	{"I wrote it in python and pushed to Github.", []string{"proper-noun", "proper-noun"}},
+	{"We wrote it in python and pushed to Github.", []string{"proper-noun", "proper-noun"}},
 	{"Run it with docker-compose.", nil},
 	{"See python.org for details.", nil},
 	{"pro-ai agitprop", []string{"proper-noun"}},
@@ -92,7 +93,7 @@ var cases = []struct {
 	// repeated-word
 	{"it's good be be familiar", []string{"repeated-word"}},
 	{"one where\nwhere the attacker", []string{"repeated-word"}},
-	{"I know that that is true.", nil},
+	{"We know that that is true.", nil},
 	{"The end\n\nThe next paragraph", nil},
 
 	// that-who
@@ -122,6 +123,23 @@ var cases = []struct {
 	{"#### Sports\n\n### Apple\n", []string{"heading-level"}},
 	{"### A\n\n##### Too Deep\n", []string{"heading-level"}},
 
+	// parenthetical
+	{"the fix (which took far longer than expected) landed", []string{"parenthetical"}},
+	{"the fix (v2) landed", nil},
+
+	// weak-opener and i-first-sentence
+	{"So far it works.", []string{"weak-opener"}},
+	{"We ship it, so it works.", nil},
+	{"I think it works.", []string{"i-first-sentence"}},
+	{"Tests pass. I think it works.", nil},
+	{"Title: X\nSummary: I built a thing.\n\nIt works.", []string{"i-first-sentence"}},
+	{"Title: X\nSummary: It works.\n\nI built a thing.", []string{"i-first-sentence"}},
+
+	// directives that Pelican strips
+	{"[//]: # (bloglint-disable-next-line its)\nNintendo got it's start.", nil},
+	{"[//]: # (bloglint-disable-file)\n\nNintendo got it's start.", nil},
+	{"[//]: # (bloglint-disable-next-paragraph its)\n\nOne line.\nNintendo got it's start.\n\nIt's own way.", []string{"its"}},
+
 	// masking
 	{"Use `it's own` in code.", nil},
 	{"```\nits a python thing\n```\n", nil},
@@ -130,7 +148,7 @@ var cases = []struct {
 	{"[a link](https://github.com/python/its-a-thing)", nil},
 	{"<span class=\"python\">x</span>", nil},
 	{"Title: Leading Fitness\nDate: 2026-12-16\nTags: python, github\nSummary: Fitness\n    over time.\n\nFitness is good.", nil},
-	{"Title: Hello\nSummary: I use python.\n\nBody.", []string{"proper-noun"}},
+	{"Title: Hello\nSummary: We use python.\n\nBody.", []string{"proper-noun"}},
 
 	// directives
 	{"<!-- bloglint-disable-next-line its -->\nNintendo got it's start.", nil},
@@ -198,11 +216,8 @@ var habitCases = []struct {
 	text string
 	want []string
 }{
-	{"It works. So we ship it.", []string{"weak-opener"}},
-	{"So far it works.", []string{"weak-opener"}},
-	{"We ship it, so it works.", nil},
-	{"- But not always", []string{"weak-opener"}},
-	{"I think it works. Tests pass.", []string{"i-opener"}},
+	{"Tests pass. I think it works.", []string{"i-opener"}},
+	{"I think it works. Tests pass.", nil}, // i-first-sentence covers it
 	{"It works. I've checked.", []string{"i-opener"}},
 	{"Do I think so?", nil},
 	{"It's just a test.", []string{"filler"}},
@@ -210,8 +225,6 @@ var habitCases = []struct {
 	{"the result - and the cost", []string{"dash-aside"}},
 	{"- a list item", nil},
 	{"a well-known name", nil},
-	{"the fix (which took far longer than expected) landed", []string{"parenthetical"}},
-	{"the fix (v2) landed", nil},
 	{strings.Repeat("word ", 36) + "end.", []string{"long-sentence"}},
 	{strings.Repeat("word ", 30) + "end.", nil},
 }
@@ -231,6 +244,20 @@ func TestHabitRules(t *testing.T) {
 		if strings.Join(got, ",") != strings.Join(c.want, ",") {
 			t.Errorf("%q\n  got  %v\n  want %v", c.text, got, c.want)
 		}
+	}
+}
+
+func TestWeakOpenerSeverity(t *testing.T) {
+	src := "Title: X\nSummary: A post.\n\nIntro. So we begin.\n\nLater. So we go on.\n\n### Section\n\nSo we start again.\n"
+	var got []string
+	for _, d := range Lint(src, Rules) {
+		if d.Rule == "weak-opener" {
+			got = append(got, fmt.Sprintf("%d:%s", d.Line, d.Severity))
+		}
+	}
+	want := "4:warning,6:info,10:warning"
+	if strings.Join(got, ",") != want {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

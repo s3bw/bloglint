@@ -17,7 +17,8 @@ and Pelican metadata (except `Title` and `Summary`) are ignored.
     bloglint post.md                   # file:line:col: severity rule: message  (matched text)
     bloglint -stats content/           # count findings per rule
     bloglint -style content/           # also run the house-style rules
-    bloglint -habits inprogress/       # also flag things I cut when editing
+    bloglint inprogress/               # drafts also get the editing-habit rules
+    bloglint -habits content/          # run the editing-habit rules anywhere
     bloglint -only its,spelling post.md
     bloglint -disable proper-noun post.md
     bloglint -format json - < post.md  # read stdin, write JSON (used by Neovim)
@@ -45,6 +46,9 @@ It exits with 1 if anything was found, 0 if the files are clean and 2 on error.
 | `closed-compound` | warning  | "code base", "team mate"                             |
 | `phrasal-hyphen`  | warning  | "come-up with", "need to set-up"                     |
 | `heading-level`   | warning  | `##` subheadings; `####` not nested under `###`      |
+| `parenthetical`   | warning  | Long (asides like this one) → use a footnote         |
+| `weak-opener`     | info     | Sentences opening "So", "But", "Also", "Now"… (a warning in a section's first paragraph) |
+| `i-first-sentence`| error    | A post or its Summary opening with "I"               |
 | `spelling`        | error    | recieve, habbit, tricker, dependant...               |
 | `proper-noun`     | warning  | python, Github, Linkedin, kubernetes...              |
 | `british`         | warning  | color, modeling, -ize (not in quotes or blockquotes) |
@@ -64,37 +68,51 @@ These enforce choices rather than catch mistakes, so they only run with
 ### Editing habits
 
 Found by comparing 15 drafts in `inprogress/` with their published
-versions: these are the patterns I cut most when editing. They're hints,
-for a self-edit pass, and only run with `-habits`.
+versions: these are the patterns I cut most when editing. They run on files
+under an `inprogress/` directory (or everywhere with `-habits`), as hints
+for a self-edit pass.
 
-| Rule            | Cut when editing | Flags                                         |
-|-----------------|------------------|-----------------------------------------------|
-| `weak-opener`   | −71%             | Sentences opening "So", "But", "Also", "Now"… |
-| `i-opener`      | −66%             | Sentences opening "I", "I've", "I'm"          |
-| `parenthetical` | −65%             | Parenthetical asides over 20 characters       |
-| `filler`        | −32%             | also, even, just, really, very, actually…     |
-| `dash-aside`    | −29%             | A spaced hyphen used as a dash: "this - that" |
-| `long-sentence` | −16%             | Sentences over 35 words                       |
+| Rule            | Cut when editing | Flags                                     |
+|-----------------|------------------|-------------------------------------------|
+| `i-opener`      | −66%             | Sentences opening "I", "I've", "I'm"      |
+| `filler`        | −32%             | also, even, just, really, very, actually… |
+| `dash-aside`    | −29%             | A spaced hyphen used as a dash            |
+| `long-sentence` | −16%             | Sentences over 35 words                   |
 
 ## Silencing a finding
 
-Use HTML comments, which Markdown doesn't render. With no rule names listed,
-every rule is turned off.
+Put a Markdown comment on its own line. Pelican's Markdown treats it as a
+link definition and strips it from the page:
 
-    <!-- bloglint-disable-next-line its -->
+    [//]: # (bloglint-disable-file british,proper-noun)
+
+    [//]: # (bloglint-disable-next-paragraph its)
+    A paragraph that gets flagged.
+
+In the middle of a paragraph, a `[//]: #` line splits it in two, so prefer
+`disable-next-paragraph` above it. `disable-next-line` works too. HTML
+comments also work, including at the end of a line, but they end up in the
+page source:
+
     A sentence that gets flagged. <!-- bloglint-disable-line -->
-    <!-- bloglint-disable-file british,proper-noun -->
+
+With no rule names listed, every rule is turned off.
 
 ## Neovim
 
 This uses [nvim-lint](https://github.com/mfussenegger/nvim-lint). Lint the
-buffer through stdin so that unsaved edits get checked too:
+buffer through stdin so that unsaved edits get checked too, and pass its
+file name so drafts get the editing-habit rules:
 
 ```lua
 lint.linters.bloglint = {
   cmd = "bloglint",
   stdin = true,
-  args = { "-style", "-format", "json", "-" },
+  args = {
+    "-style", "-format", "json",
+    "-stdin-filename", function() return vim.api.nvim_buf_get_name(0) end,
+    "-",
+  },
   ignore_exitcode = true,
   parser = function(output)
     local ok, results = pcall(vim.json.decode, output)

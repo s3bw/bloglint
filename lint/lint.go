@@ -57,10 +57,12 @@ type Rule struct {
 	Check func(text string) []Finding
 }
 
-// Finding is a byte range in the text with a message.
+// Finding is a byte range in the text with a message. Severity, when set,
+// overrides the rule's.
 type Finding struct {
 	Start, End int
 	Message    string
+	Severity   Severity
 }
 
 // Diagnostic is a finding resolved to a position. Lines and columns are
@@ -102,9 +104,13 @@ func Lint(src string, rules []Rule) []Diagnostic {
 				continue
 			}
 			endLine, endCol := idx.pos(f.End)
+			sev := r.Severity
+			if f.Severity != 0 {
+				sev = f.Severity
+			}
 			out = append(out, Diagnostic{
 				Rule:     r.ID,
-				Severity: r.Severity,
+				Severity: sev,
 				Line:     line,
 				Col:      col,
 				EndLine:  endLine,
@@ -140,14 +146,19 @@ func (idx lineIndex) pos(off int) (line, col int) {
 	return i + 1, off - idx[i] + 1
 }
 
-// Directives are HTML comments, which Markdown does not render:
+// Directives turn rules off. They can be HTML comments, which end up in the
+// page source, or Markdown link-reference comments, which Python-Markdown
+// strips from the output entirely:
 //
-//	<!-- bloglint-disable-file [rule,...] -->
+//	[//]: # (bloglint-disable-file [rule,...])
+//	[//]: # (bloglint-disable-next-paragraph [rule,...])
+//	[//]: # (bloglint-disable-next-line [rule,...])
 //	<!-- bloglint-disable-line [rule,...] -->
-//	<!-- bloglint-disable-next-line [rule,...] -->
 //
-// With no rules listed, every rule is disabled.
-var directive = regexp.MustCompile(`<!--\s*bloglint-disable-(file|line|next-line)\b([^>]*?)\s*-->`)
+// With no rules listed, every rule is disabled. A [//]: # comment must sit on
+// its own line, and in the middle of a paragraph it splits the paragraph in
+// two, so put it above the paragraph with disable-next-paragraph.
+var directive = regexp.MustCompile(`(?m)(?:<!--|^[ \t]*\[//\]:[ \t]*#[ \t]*\()\s*bloglint-disable-(file|line|next-line|next-paragraph)\b([^>)]*?)\s*(?:-->|\))`)
 
 type directives struct {
 	file  map[string]bool
@@ -163,23 +174,54 @@ func parseDirectives(src string, idx lineIndex) directives {
 			ids = []string{""}
 		}
 		line, _ := idx.pos(m[0])
+		var lines []int
 		switch kind {
-		case "next-line":
-			line++
 		case "file":
 			for _, id := range ids {
 				d.file[id] = true
 			}
 			continue
+		case "line":
+			lines = []int{line}
+		case "next-line":
+			lines = []int{line + 1}
+		case "next-paragraph":
+			lines = nextParagraph(src, idx, line)
 		}
-		if d.lines[line] == nil {
-			d.lines[line] = map[string]bool{}
-		}
-		for _, id := range ids {
-			d.lines[line][id] = true
+		for _, l := range lines {
+			if d.lines[l] == nil {
+				d.lines[l] = map[string]bool{}
+			}
+			for _, id := range ids {
+				d.lines[l][id] = true
+			}
 		}
 	}
 	return d
+}
+
+// nextParagraph returns the line numbers of the paragraph after line,
+// skipping blank lines in between.
+func nextParagraph(src string, idx lineIndex, line int) []int {
+	text := func(l int) string {
+		if l > len(idx) {
+			return ""
+		}
+		end := len(src)
+		if l < len(idx) {
+			end = idx[l] - 1
+		}
+		return strings.TrimSpace(src[idx[l-1]:end])
+	}
+	l := line + 1
+	for l <= len(idx) && text(l) == "" {
+		l++
+	}
+	var lines []int
+	for ; l <= len(idx) && text(l) != ""; l++ {
+		lines = append(lines, l)
+	}
+	return lines
 }
 
 func (d directives) disabled(line int, id string) bool {
