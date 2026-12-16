@@ -140,6 +140,11 @@ var cases = []struct {
 	{"[//]: # (bloglint-disable-file)\n\nNintendo got it's start.", nil},
 	{"[//]: # (bloglint-disable-next-paragraph its)\n\nOne line.\nNintendo got it's start.\n\nIt's own way.", []string{"its"}},
 
+	// summary-footnote
+	{"Title: X\nSummary: Fast,[^1] and cheap.\n\nBody.", []string{"summary-footnote"}},
+	{"Title: X\nSummary: It handles 10k\n    requests per second.[^1] This\n\nBody.", []string{"summary-footnote"}},
+	{"Title: X\nSummary: Fast and cheap.\n\nBody with a note.[^1]\n\n[^1]: The note.", nil},
+
 	// bare-url
 	{"See https://btree.app/ for a demo.", []string{"bare-url"}},
 	{"Read it here: https://example.com/a.", []string{"bare-url"}},

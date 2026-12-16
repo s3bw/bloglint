@@ -46,6 +46,7 @@ It exits with 1 if anything was found, 0 if the files are clean and 2 on error.
 | `closed-compound` | warning  | "code base", "team mate"                             |
 | `phrasal-hyphen`  | warning  | "come-up with", "need to set-up"                     |
 | `heading-level`   | warning  | `##` subheadings; `####` not nested under `###`      |
+| `summary-footnote`| error    | A `[^1]` footnote reference in the Summary            |
 | `bare-url`        | warning  | A plain URL, which Markdown doesn't make clickable   |
 | `category`        | error    | Category not in `bloglint.json`, or a comma list     |
 | `tags`            | warning  | Tags not lowercase-hyphenated, duplicated, or not in `bloglint.json` |

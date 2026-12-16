@@ -135,6 +135,22 @@ var Rules = []Rule{
 		},
 	},
 	{
+		ID: "summary-footnote", Severity: Error, Raw: true,
+		Description: "footnote references in the Summary, which has no footnotes to point to",
+		Check: func(src string) []Finding {
+			start, end, ok := summarySpan(src)
+			if !ok {
+				return nil
+			}
+			var out []Finding
+			for _, loc := range footnoteRef.FindAllStringIndex(src[start:end], -1) {
+				out = append(out, Finding{Start: start + loc[0], End: start + loc[1],
+					Message: "footnote in the Summary: it shows on index pages and link previews without its note, so drop it"})
+			}
+			return out
+		},
+	},
+	{
 		ID: "bare-url", Severity: Warning, Raw: true,
 		Description: "bare URLs, which Markdown doesn't make clickable",
 		Check: func(src string) []Finding {
@@ -546,6 +562,31 @@ func sentenceOpeners(text string) []opener {
 	}
 	flush()
 	return out
+}
+
+var footnoteRef = regexp.MustCompile(`\[\^[^\]\s]+\]`)
+
+// summarySpan returns the byte range of the Summary value in a Pelican
+// header, including its indented continuation lines.
+func summarySpan(src string) (start, end int, ok bool) {
+	h := header(src)
+	for _, l := range splitLines(h) {
+		if ok {
+			if !headerContinuationLine(l.text) {
+				break
+			}
+			end = l.end
+			continue
+		}
+		if strings.HasPrefix(l.text, "Summary:") {
+			start, end, ok = l.start+len("Summary:"), l.end, true
+		}
+	}
+	return start, end, ok
+}
+
+func headerContinuationLine(s string) bool {
+	return strings.TrimSpace(s) != "" && (s[0] == ' ' || s[0] == '\t')
 }
 
 // sentenceStart matches the start of the text, a paragraph or list item, or
