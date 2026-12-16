@@ -1,0 +1,180 @@
+// Command bloglint checks Markdown blog posts for recurring grammar,
+// spelling and style mistakes.
+//
+//	bloglint [flags] [file|dir|-]...
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/s3bw/bloglint/lint"
+)
+
+func main() {
+	os.Exit(run())
+}
+
+func run() int {
+	format := flag.String("format", "text", "output format: text or json")
+	stats := flag.Bool("stats", false, "print a count of findings per rule")
+	disable := flag.String("disable", "", "comma-separated rules to skip")
+	only := flag.String("only", "", "comma-separated rules to run")
+	listRules := flag.Bool("list-rules", false, "list the rules and exit")
+	stdinName := flag.String("stdin-filename", "<stdin>", "file name to report when reading from stdin")
+	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, "usage: bloglint [flags] [file|dir|-]...\n\n")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+
+	if *listRules {
+		for _, r := range lint.Rules {
+			fmt.Printf("%-16s %-8s %s\n", r.ID, r.Severity, r.Description)
+		}
+		return 0
+	}
+
+	rules, err := selectRules(*only, *disable)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bloglint:", err)
+		return 2
+	}
+
+	args := flag.Args()
+	if len(args) == 0 {
+		args = []string{"-"}
+	}
+	files, err := expand(args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bloglint:", err)
+		return 2
+	}
+
+	type result struct {
+		File string `json:"file"`
+		lint.Diagnostic
+	}
+	var results []result
+	for _, f := range files {
+		var src []byte
+		name := f
+		if f == "-" {
+			name = *stdinName
+			src, err = io.ReadAll(os.Stdin)
+		} else {
+			src, err = os.ReadFile(f)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "bloglint:", err)
+			return 2
+		}
+		for _, d := range lint.Lint(string(src), rules) {
+			results = append(results, result{name, d})
+		}
+	}
+
+	switch {
+	case *stats:
+		counts := map[string]int{}
+		for _, r := range results {
+			counts[r.Rule]++
+		}
+		ids := make([]string, 0, len(counts))
+		for id := range counts {
+			ids = append(ids, id)
+		}
+		sort.Slice(ids, func(i, j int) bool { return counts[ids[i]] > counts[ids[j]] })
+		for _, id := range ids {
+			fmt.Printf("%5d  %s\n", counts[id], id)
+		}
+		fmt.Printf("%5d  total in %d files\n", len(results), len(files))
+	case *format == "json":
+		if results == nil {
+			results = []result{}
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(results); err != nil {
+			fmt.Fprintln(os.Stderr, "bloglint:", err)
+			return 2
+		}
+	default:
+		for _, r := range results {
+			fmt.Printf("%s:%s  (%s)\n", r.File, r.Diagnostic, r.Text)
+		}
+	}
+
+	if len(results) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func selectRules(only, disable string) ([]lint.Rule, error) {
+	known := map[string]bool{}
+	for _, r := range lint.Rules {
+		known[r.ID] = true
+	}
+	parse := func(s string) (map[string]bool, error) {
+		m := map[string]bool{}
+		for _, id := range strings.Split(s, ",") {
+			if id = strings.TrimSpace(id); id == "" {
+				continue
+			}
+			if !known[id] {
+				return nil, fmt.Errorf("unknown rule %q (see -list-rules)", id)
+			}
+			m[id] = true
+		}
+		return m, nil
+	}
+	on, err := parse(only)
+	if err != nil {
+		return nil, err
+	}
+	off, err := parse(disable)
+	if err != nil {
+		return nil, err
+	}
+	var rules []lint.Rule
+	for _, r := range lint.Rules {
+		if (len(on) == 0 || on[r.ID]) && !off[r.ID] {
+			rules = append(rules, r)
+		}
+	}
+	return rules, nil
+}
+
+// expand replaces directories with the Markdown files beneath them.
+func expand(args []string) ([]string, error) {
+	var files []string
+	for _, a := range args {
+		info, err := os.Stat(a)
+		if a == "-" || err == nil && !info.IsDir() {
+			files = append(files, a)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		err = filepath.WalkDir(a, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && strings.HasSuffix(p, ".md") {
+				files = append(files, p)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
