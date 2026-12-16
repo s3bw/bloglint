@@ -10,7 +10,12 @@ import (
 // blocks, inline code, URLs, HTML tags and comments. Newlines are kept and
 // the output has the same byte length as the input, so offsets into the
 // masked text are offsets into the original.
-func Mask(src string) string {
+func Mask(src string) string { return mask(src, true) }
+
+// maskKeepingURLs is Mask but leaves bare URLs in place, for finding them.
+func maskKeepingURLs(src string) string { return mask(src, false) }
+
+func mask(src string, urls bool) string {
 	b := []byte(src)
 	lines := splitLines(src)
 
@@ -18,6 +23,9 @@ func Mask(src string) string {
 	maskBlocks(b, lines[i:])
 
 	for _, re := range inlineMasks {
+		if re == bareURL && !urls {
+			continue
+		}
 		for _, loc := range re.FindAllIndex(b, -1) {
 			if strings.Contains(string(b[loc[0]:loc[1]]), "\n\n") {
 				continue
@@ -28,6 +36,8 @@ func Mask(src string) string {
 	return string(b)
 }
 
+var bareURL = regexp.MustCompile(`https?://[^\s)>\]]+`)
+
 var inlineMasks = []*regexp.Regexp{
 	regexp.MustCompile(`(?s)<!--.*?-->`),
 	regexp.MustCompile(`(?is)<(script|style|pre)\b.*?</(script|style|pre)>`),
@@ -37,7 +47,7 @@ var inlineMasks = []*regexp.Regexp{
 	regexp.MustCompile(`\]\([^)\s]*(?:\s+"[^"]*")?\)`),      // link and image targets
 	regexp.MustCompile(`\[\^[^\]]+\]`),                      // footnote markers
 	regexp.MustCompile(`<https?://[^>]+>`),
-	regexp.MustCompile(`https?://[^\s)>\]]+`),
+	bareURL,
 	regexp.MustCompile(`</?[a-zA-Z][^>]*>`),
 	regexp.MustCompile(`\{%.*?%\}|\{\{.*?\}\}`),
 }

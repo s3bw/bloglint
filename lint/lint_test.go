@@ -140,6 +140,15 @@ var cases = []struct {
 	{"[//]: # (bloglint-disable-file)\n\nNintendo got it's start.", nil},
 	{"[//]: # (bloglint-disable-next-paragraph its)\n\nOne line.\nNintendo got it's start.\n\nIt's own way.", []string{"its"}},
 
+	// bare-url
+	{"See https://btree.app/ for a demo.", []string{"bare-url"}},
+	{"Read it here: https://example.com/a.", []string{"bare-url"}},
+	{"See <https://btree.app/> or [btree](https://btree.app/).", nil},
+	{"[ref]: https://example.com/x", nil},
+	{"`curl https://example.com`", nil},
+	{"```\ncurl https://example.com\n```\n", nil},
+	{"<iframe src=\"https://example.com\"></iframe>", nil},
+
 	// masking
 	{"Use `it's own` in code.", nil},
 	{"```\nits a python thing\n```\n", nil},

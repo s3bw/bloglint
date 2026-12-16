@@ -51,6 +51,8 @@ type Rule struct {
 	// SkipQuotes also hides blockquotes and "quoted text", for rules
 	// that should not correct other people's words.
 	SkipQuotes bool
+	// Raw rules get the original source instead of masked text.
+	Raw bool
 	// Tier groups opt-in rules. Rules with no tier always run; the others
 	// only run when their tier is asked for.
 	Tier  Tier
@@ -95,7 +97,10 @@ func Lint(src string, rules []Rule) []Diagnostic {
 			continue
 		}
 		text := masked
-		if r.SkipQuotes {
+		switch {
+		case r.Raw:
+			text = src
+		case r.SkipQuotes:
 			text = unquoted
 		}
 		for _, f := range r.Check(text) {

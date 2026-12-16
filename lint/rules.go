@@ -135,6 +135,22 @@ var Rules = []Rule{
 		},
 	},
 	{
+		ID: "bare-url", Severity: Warning, Raw: true,
+		Description: "bare URLs, which Markdown doesn't make clickable",
+		Check: func(src string) []Finding {
+			var out []Finding
+			for _, loc := range bareURL.FindAllStringIndex(maskKeepingURLs(src), -1) {
+				end := loc[1]
+				for end > loc[0] && strings.ContainsRune(".,;:!?'\"", rune(src[end-1])) {
+					end-- // trailing punctuation belongs to the sentence
+				}
+				out = append(out, Finding{Start: loc[0], End: end,
+					Message: fmt.Sprintf("bare URL isn't clickable: write <%s> or [text](%s)", src[loc[0]:end], src[loc[0]:end])})
+			}
+			return out
+		},
+	},
+	{
 		ID: "split-word", Severity: Error,
 		Description: "single words wrongly split or hyphenated",
 		Check: substitute(map[string]string{

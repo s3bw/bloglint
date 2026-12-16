@@ -46,6 +46,9 @@ It exits with 1 if anything was found, 0 if the files are clean and 2 on error.
 | `closed-compound` | warning  | "code base", "team mate"                             |
 | `phrasal-hyphen`  | warning  | "come-up with", "need to set-up"                     |
 | `heading-level`   | warning  | `##` subheadings; `####` not nested under `###`      |
+| `bare-url`        | warning  | A plain URL, which Markdown doesn't make clickable   |
+| `category`        | error    | Category not in `bloglint.json`, or a comma list     |
+| `tags`            | warning  | Tags not lowercase-hyphenated, duplicated, or not in `bloglint.json` |
 | `parenthetical`   | warning  | Long (asides like this one) → use a footnote         |
 | `weak-opener`     | info     | Sentences opening "So", "But", "Also", "Now"… (a warning in a section's first paragraph) |
 | `i-first-sentence`| error    | A post or its Summary opening with "I"               |
@@ -53,6 +56,23 @@ It exits with 1 if anything was found, 0 if the files are clean and 2 on error.
 | `proper-noun`     | warning  | python, Github, Linkedin, kubernetes...              |
 | `british`         | warning  | color, modeling, -ize (not in quotes or blockquotes) |
 | `repeated-word`   | error    | "good be be familiar"                                |
+
+### Categories and tags
+
+`bloglint.json`, in the blog root or any directory above a post, lists what
+a post may use:
+
+```json
+{
+  "categories": ["Engineering", "Algorithms", "Leadership", "AI", "Career", "Life"],
+  "tags": ["ai", "algorithms", "chess", "data-structures", "python", "teams"]
+}
+```
+
+Variants of a listed tag get a suggestion ("team" → "teams",
+"datastructures" → "data-structures"). For a genuinely new tag, add it to
+the list. Without a config, only a tag's shape and comma-separated
+categories are checked.
 
 ### House style
 

@@ -38,7 +38,7 @@ func run() int {
 	flag.Parse()
 
 	if *listRules {
-		for _, r := range lint.Rules {
+		for _, r := range allRules(nil) {
 			tier := ""
 			if r.Tier != lint.Core {
 				tier = " (" + string(r.Tier) + ")"
@@ -48,17 +48,26 @@ func run() int {
 		return 0
 	}
 
-	// Editing-habit rules are for drafts: they run on files under an
-	// inprogress/ directory, or everywhere with -habits.
-	ruleSets := map[bool][]lint.Rule{}
-	for _, draft := range []bool{false, true} {
-		tiers := map[lint.Tier]bool{lint.Core: true, lint.Style: *style, lint.Habits: *habits || draft}
-		rules, err := selectRules(*only, *disable, tiers)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "bloglint:", err)
-			return 2
+	// Rules depend on the file: editing-habit rules run on drafts under an
+	// inprogress/ directory (or everywhere with -habits), and the category
+	// and tag rules use the nearest bloglint.json.
+	if _, err := selectRules(allRules(nil), *only, *disable, nil); err != nil {
+		fmt.Fprintln(os.Stderr, "bloglint:", err)
+		return 2
+	}
+	configs := map[string]*lint.Config{}
+	rulesFor := func(name string) ([]lint.Rule, error) {
+		dir := filepath.Dir(name)
+		cfg, ok := configs[dir]
+		if !ok {
+			var err error
+			if cfg, _, err = lint.FindConfig(dir); err != nil {
+				return nil, err
+			}
+			configs[dir] = cfg
 		}
-		ruleSets[draft] = rules
+		tiers := map[lint.Tier]bool{lint.Core: true, lint.Style: *style, lint.Habits: *habits || isDraft(name)}
+		return selectRules(allRules(cfg), *only, *disable, tiers)
 	}
 
 	args := flag.Args()
@@ -89,7 +98,12 @@ func run() int {
 			fmt.Fprintln(os.Stderr, "bloglint:", err)
 			return 2
 		}
-		for _, d := range lint.Lint(string(src), ruleSets[isDraft(name)]) {
+		rules, err := rulesFor(name)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "bloglint:", err)
+			return 2
+		}
+		for _, d := range lint.Lint(string(src), rules) {
 			results = append(results, result{name, d})
 		}
 	}
@@ -146,9 +160,13 @@ func isDraft(name string) bool {
 	return false
 }
 
-func selectRules(only, disable string, tiers map[lint.Tier]bool) ([]lint.Rule, error) {
+func allRules(cfg *lint.Config) []lint.Rule {
+	return append(append([]lint.Rule{}, lint.Rules...), lint.MetadataRules(cfg)...)
+}
+
+func selectRules(all []lint.Rule, only, disable string, tiers map[lint.Tier]bool) ([]lint.Rule, error) {
 	known := map[string]bool{}
-	for _, r := range lint.Rules {
+	for _, r := range all {
 		known[r.ID] = true
 	}
 	parse := func(s string) (map[string]bool, error) {
@@ -173,7 +191,7 @@ func selectRules(only, disable string, tiers map[lint.Tier]bool) ([]lint.Rule, e
 		return nil, err
 	}
 	var rules []lint.Rule
-	for _, r := range lint.Rules {
+	for _, r := range all {
 		wanted := on[r.ID] || len(on) == 0 && tiers[r.Tier]
 		if wanted && !off[r.ID] {
 			rules = append(rules, r)
