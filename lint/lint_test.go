@@ -135,6 +135,56 @@ var cases = []struct {
 	{"Title: X\nSummary: I built a thing.\n\nIt works.", []string{"i-first-sentence"}},
 	{"Title: X\nSummary: It works.\n\nI built a thing.", []string{"i-first-sentence"}},
 
+	// comma-splice, "instead" before a new subject
+	{"components that never fail, instead we should\nthink about it", []string{"comma-splice"}},
+	{"We chose Go, instead of Rust.", nil},
+	{"We could, instead, wait.", nil},
+
+	// its, after a preposition
+	{"Redundancy at it's finest.", []string{"its"}},
+	{"a neat method for it's strings", []string{"its"}},
+	{"Nintendo, from it's start", []string{"its"}}, // once, not twice
+	{"To me, it's fine. It's finest when fresh.", nil},
+	{"the page we sent you to it's not there", nil},
+
+	// agreement, singular after a plural determiner
+	{"a line of defence against those unforeseen\nsituation.", []string{"agreement"}},
+	{"solving these type of questions", []string{"agreement"}},
+	{"these number are too hot", []string{"agreement"}},
+	{"those unforeseen situations", nil},
+	{"those problem areas and these system calls", nil},
+	{"these result in a crash", nil},
+	{"these make the case for it", nil},
+	{"many a situation", nil},
+
+	// agreement, verb separated from its subject
+	{"in an\naccident the manual override of their electronic doors were\nhidden", []string{"agreement"}},
+	{"the manual override of their electronic doors was hidden", nil},
+	{"a number of users are waiting", nil},
+	{"the latest cohort of uni students are winning", nil},
+	{"the doors at the back of the buses are shut", nil},
+	{"the start and the end of the loops are marked", nil},
+	{"a discussion of CAP since databases have moved on", nil},
+
+	// time-possessive
+	{"an\nhours drive from the rental company", []string{"time-possessive"}},
+	{"give two weeks notice", []string{"time-possessive"}},
+	{"an hour's drive, or two hours' walk", nil},
+	{"two hours later, after three days of rain", nil},
+
+	// redundant-unit
+	{"that last 20%\npercent is harder", []string{"redundant-unit"}},
+	{"it cost $2.7 billion dollars", []string{"redundant-unit"}},
+	{"the last 20% is harder, and cost $5", nil},
+
+	// idiom
+	{"Tesla came under heat in 2025", []string{"idiom"}},
+	{"Tesla came under fire; metal expands under heat.", nil},
+
+	// proper-noun, only where "twitch" is the site
+	{"A twitch streamer was on a podcast", []string{"proper-noun"}},
+	{"It made my eye twitch.", nil},
+
 	// directives that Pelican strips
 	{"[//]: # (bloglint-disable-next-line its)\nNintendo got it's start.", nil},
 	{"[//]: # (bloglint-disable-file)\n\nNintendo got it's start.", nil},

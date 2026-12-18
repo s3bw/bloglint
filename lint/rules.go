@@ -14,18 +14,28 @@ import (
 var Rules = []Rule{
 	{
 		ID: "comma-splice", Severity: Warning,
-		Description: `", however" joining two sentences`,
-		Check: find(`(, (however|therefore|consequently|moreover|furthermore|nevertheless|nonetheless|otherwise))\b[^,.;:]`, 1,
-			func(m []string) string {
-				return fmt.Sprintf(`comma splice: use a full stop or "; %s,"`, m[2])
-			}),
+		Description: `", however" or ", instead we" joining two sentences`,
+		Check: all(
+			find(`(, (however|therefore|consequently|moreover|furthermore|nevertheless|nonetheless|otherwise))\b[^,.;:]`, 1, spliceMsg),
+			// "instead" also ends a clause, so only before a new subject.
+			find(`(, (instead)) (?:we|you|i|I|they|he|she|it|there|this|these)\b`, 1, spliceMsg),
+		),
 	},
 	{
 		ID: "its", Severity: Error,
 		Description: "it's/its and who's/whose",
 		Check: all(
-			find(`(?i)\b(it's) (own|start|purpose|origin|name|value|size|job|ability|owner|history|roots|contents|behaviour|behavior|output|input|parent|children|users|inception|creator|author|weight|shape|predecessor|successor|usage|lifecycle|dependencies|scope)\b`, 1,
+			find(`(?i)\b(it's) (`+strings.Join(itsNouns, "|")+`)\b`, 1,
 				msg(`possessive is "its"`)),
+			// After a preposition "it's" is nearly always possessive: "at it's finest".
+			find(`(?i)\b(?:at|of|with|to|from|for|by|in|on|into|within|through) (it's) ([a-z]+)\b`, 1,
+				func(m []string) string {
+					next := strings.ToLower(m[2])
+					if itsVerbNext[next] || itsPossessed[next] {
+						return "" // "the page I sent you to it's not", or reported above
+					}
+					return `possessive is "its"`
+				}),
 			find(`(?i)\b(its) (a|an|the|not|been|going|got|just|very|so|too|also|still|because|why|what|how|never|always|really|my|your|our|their)\b`, 1,
 				msg(`"it's" (it is) or "its" (belonging to it)?`)),
 			find(`(?i)\b(who's) (outcome|job|responsibility|turn|fault|idea|role|name|team|work|code|opinion|decision|problem)\b`, 1,
@@ -194,13 +204,16 @@ var Rules = []Rule{
 	},
 	{
 		ID: "agreement", Severity: Warning,
-		Description: `subject-verb agreement ("there's two ways")`,
-		Check: find(`(?i)\b(there's|there is|here's|here is|there was|where's) (two|three|four|five|six|seven|eight|nine|ten|several|many|multiple|numerous|a few|a couple|a number|lots|plenty|loads|tons|few|\d+)\b`, 1,
+		Description: `agreement ("there's two ways", "those situation", "the state of the tests are")`,
+		Check: all(find(`(?i)\b(there's|there is|here's|here is|there was|where's) (two|three|four|five|six|seven|eight|nine|ten|several|many|multiple|numerous|a few|a couple|a number|lots|plenty|loads|tons|few|\d+)\b`, 1,
 			func(m []string) string {
 				l := strings.ToLower(m[1])
 				fix := strings.Replace(strings.Replace(strings.Replace(l, "'s", " are", 1), " is", " are", 1), " was", " were", 1)
 				return fmt.Sprintf(`plural subject: "%s"`, fix)
 			}),
+			pluralDeterminer,
+			distantSubject,
+		),
 	},
 	{
 		ID: "apostrophe", Severity: Error,
@@ -221,6 +234,36 @@ var Rules = []Rule{
 			func(m []string) string {
 				return fmt.Sprintf(`possessive? "%s's" or "%s'"`, strings.TrimSuffix(m[1], "s"), m[1])
 			}),
+	},
+	{
+		ID: "time-possessive", Severity: Error,
+		Description: `missing apostrophe in a length of time ("an hours drive")`,
+		Check: all(
+			find(`(?i)\b(?:a|an|one) ((second|minute|hour|day|week|month|year|decade)s) [a-z]+`, 1,
+				func(m []string) string { return fmt.Sprintf(`possessive: "%s's"`, m[2]) }),
+			find(`(?i)\b(?:two|three|four|five|six|seven|eight|nine|ten|few|several|many|\d+) ((?:second|minute|hour|day|week|month|year|decade)s) (?:drive|walk|ride|flight|journey|notice|worth|time)\b`, 1,
+				func(m []string) string { return fmt.Sprintf(`possessive: "%s'"`, m[1]) }),
+		),
+	},
+	{
+		ID: "redundant-unit", Severity: Error,
+		Description: `a unit given twice ("20% percent", "$5 dollars")`,
+		Check: all(
+			find(`(?i)\d(\s?%\s?(?:percent|per cent))\b`, 1, msg(`"%" already says "percent"`)),
+			find(`(?i)[$£€]\d[\d,.]*(?: (?:thousand|million|billion|trillion)|k|m|bn)? (dollars|pounds|euros)\b`, 1,
+				func(m []string) string { return fmt.Sprintf(`the currency sign already says "%s"`, m[1]) }),
+		),
+	},
+	{
+		ID: "idiom", Severity: Error,
+		Description: `misremembered set phrases ("came under heat")`,
+		Check: all(
+			find(`(?i)\b(?:come|comes|came|coming) (under heat)\b`, 1, msg(`the idiom is "under fire" (or "took heat")`)),
+			substitute(map[string]string{
+				"for all intensive purposes": "for all intents and purposes", "case and point": "case in point",
+				"one in the same": "one and the same", "peaked my interest": "piqued my interest",
+			}, false, func(orig, repl string) string { return fmt.Sprintf(`the idiom is "%s"`, repl) }),
+		),
 	},
 	{
 		ID: "then-than", Severity: Error,
@@ -257,7 +300,7 @@ var Rules = []Rule{
 	{
 		ID: "proper-noun", Severity: Warning,
 		Description: "capitalisation of product and technology names",
-		Check: substitute(map[string]string{
+		Check: all(substitute(map[string]string{
 			"python": "Python", "postgres": "Postgres", "postgresql": "PostgreSQL", "Postgresql": "PostgreSQL",
 			"github": "GitHub", "Github": "GitHub", "gitlab": "GitLab", "Gitlab": "GitLab", "twitter": "Twitter",
 			"linkedin": "LinkedIn", "Linkedin": "LinkedIn", "stackoverflow": "Stack Overflow", "Stackoverflow": "Stack Overflow",
@@ -269,6 +312,10 @@ var Rules = []Rule{
 			"api": "API", "apis": "APIs", "sql": "SQL", "json": "JSON", "yaml": "YAML", "html": "HTML", "css": "CSS",
 			"aws": "AWS", "gcp": "GCP", "traefik": "Traefik", "heroku": "Heroku", "reddit": "Reddit", "graphql": "GraphQL", "Graphql": "GraphQL", "nodejs": "Node.js",
 		}, true, func(orig, repl string) string { return fmt.Sprintf(`capitalise as "%s"`, repl) }),
+			// "twitch" is also an ordinary word, so only where it's the site.
+			find(`\b(twitch) (?:streams?|streamers?|streaming|channels?|chat|clips?|viewers?|subs|subscribers?|accounts?)\b`, 1,
+				msg(`capitalise as "Twitch"`)),
+		),
 	},
 	{
 		ID: "british", Severity: Warning,
@@ -347,7 +394,21 @@ var Rules = []Rule{
 	},
 }
 
+func spliceMsg(m []string) string {
+	return fmt.Sprintf(`comma splice: use a full stop or "; %s,"`, m[2])
+}
+
 var (
+	// Nouns that make "it's" a possessive whatever comes before it.
+	itsNouns = []string{"own", "start", "purpose", "origin", "name", "value", "size", "job", "ability", "owner", "history", "roots", "contents", "behaviour", "behavior", "output", "input", "parent", "children", "users", "inception", "creator", "author", "weight", "shape", "predecessor", "successor", "usage", "lifecycle", "dependencies", "scope"}
+
+	itsPossessed = set(itsNouns...)
+
+	// Words that follow "it is" or "it has", so "it's" may be right.
+	itsVerbNext = set("a", "an", "the", "not", "been", "going", "got", "just", "very", "so", "too", "also", "still",
+		"because", "why", "what", "how", "where", "when", "never", "always", "really", "my", "your", "our", "their",
+		"only", "easy", "hard", "possible", "important", "worth", "like", "about", "clear", "no", "all", "now")
+
 	howeverDegree = set("much", "many", "hard", "long", "far", "often", "good", "bad", "big", "small",
 		"large", "little", "few", "strong", "fast", "slow", "well", "high", "low", "great")
 
@@ -670,6 +731,129 @@ func headingCase(text string) []Finding {
 		if changed {
 			out = append(out, Finding{Start: start, End: end, Message: fmt.Sprintf(`Title Case: "%s"`, fixed)})
 		}
+	}
+	return out
+}
+
+var (
+	// Singular nouns that can't follow "these" or "many". A true value marks
+	// nouns that are also verbs ("these result in"), which need a following
+	// "are" or similar before they are flagged.
+	singularNouns = map[string]bool{
+		"situation": false, "case": false, "problem": false, "issue": false, "system": false, "component": false,
+		"example": false, "scenario": false, "idea": false, "thing": false, "reason": false, "type": false,
+		"kind": false, "sort": false, "tool": false, "team": false, "engineer": false, "developer": false,
+		"user": false, "company": false, "feature": false, "decision": false, "mistake": false, "failure": false,
+		"method": false, "rule": false, "task": false, "meeting": false, "skill": false, "post": false,
+		"number": true, "test": true, "result": true, "question": true, "change": true, "process": true,
+		"project": true, "function": true, "value": true, "cause": true, "plan": true, "need": true,
+	}
+	pluralVerb = set("are", "were", "have")
+
+	// Words that can't be the adjective in "those unforeseen situation".
+	notAdjective = set("a", "an", "the", "each", "every", "one", "no", "any", "my", "your", "our", "their", "its",
+		"his", "her", "make", "made", "solve", "just")
+
+	pluralDet = re(`(?i)\b(these|those|many|several|various|multiple)(?: ([a-z-]+))? (` + nounAlternatives() + `)\b(?: ([a-z]+))?`)
+)
+
+func nounAlternatives() string {
+	var out []string
+	for n := range singularNouns {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return strings.Join(out, "|")
+}
+
+// pluralDeterminer flags a singular noun after a plural determiner: "those
+// unforeseen situation". A following noun means the match is a modifier
+// ("those problem areas"), so only function words or punctuation may follow.
+func pluralDeterminer(text string) []Finding {
+	var out []Finding
+	for _, loc := range pluralDet.FindAllStringSubmatchIndex(text, -1) {
+		group := func(i int) string {
+			if loc[2*i] < 0 {
+				return ""
+			}
+			return strings.ToLower(text[loc[2*i]:loc[2*i+1]])
+		}
+		adj, noun, next := group(2), group(3), group(4)
+		if notModified[adj] || notAdjective[adj] || next != "" && !notModified[next] && !pluralVerb[next] {
+			continue
+		}
+		if singularNouns[noun] && !pluralVerb[next] {
+			continue
+		}
+		if next == "" && loc[7] < len(text) && text[loc[7]] == '-' {
+			continue // "these type-safe languages"
+		}
+		out = append(out, Finding{Start: loc[6], End: loc[7], Message: fmt.Sprintf(`"%s" needs a plural: "%s"`, group(1), plural(noun))})
+	}
+	return out
+}
+
+func plural(noun string) string {
+	switch {
+	case strings.HasSuffix(noun, "ny"):
+		return strings.TrimSuffix(noun, "y") + "ies"
+	case strings.HasSuffix(noun, "ss"):
+		return noun + "es"
+	}
+	return noun + "s"
+}
+
+var (
+	// "override of their electronic doors were": the verb has agreed with
+	// the nearest noun rather than the subject.
+	distantVerb = re(`(?i)(?:\b([a-z']+) )?\b(?:the|a|an|this|that|each|every) (?:[a-z-]+ )?([a-z-]+) of ((?:[a-z-]+ ){0,2})[a-z]+[^su\W]s (are|were|have)\b`)
+
+	nounDeterminer = set("the", "a", "an", "this", "that")
+
+	// Quantities and collectives, which can take a plural verb: "a number of
+	// users are", "the latest cohort of students are".
+	quantityNouns = set("number", "majority", "minority", "lot", "couple", "handful", "range", "variety", "rest",
+		"set", "group", "bunch", "series", "pair", "few", "half", "quarter", "third", "fraction", "part", "some", "most", "all", "many",
+		"team", "cohort", "generation", "crowd", "class", "army", "family", "mix", "list", "collection", "host", "selection", "myriad", "plethora", "percentage", "proportion",
+		"remainder", "bulk", "best", "worst", "first", "last", "kind", "type", "sort", "ton", "load", "one", "any", "none", "each", "both")
+
+	// After these the noun isn't the subject: "doors at the back of the
+	// buses are", "the start and the end of the loops are".
+	notSubjectAfter = set("at", "on", "in", "of", "by", "to", "for", "from", "with", "and", "or", "near", "under",
+		"over", "behind", "above", "below", "about", "into", "through", "across", "around", "like", "as", "than",
+		"if", "wish", "though", "after", "before", "during", "without", "within", "between")
+)
+
+// newClause reports whether the words between "of" and the plural noun start
+// another clause: "a discussion of CAP since databases have".
+func newClause(words string) bool {
+	for _, w := range strings.Fields(strings.ToLower(words)) {
+		if notModified[w] && !nounDeterminer[w] {
+			return true
+		}
+	}
+	return false
+}
+
+// distantSubject flags a singular subject whose verb agrees with a plural
+// noun after "of".
+func distantSubject(text string) []Finding {
+	var out []Finding
+	for _, loc := range distantVerb.FindAllStringSubmatchIndex(text, -1) {
+		prev := ""
+		if loc[2] >= 0 {
+			prev = strings.ToLower(text[loc[2]:loc[3]])
+		}
+		noun := strings.ToLower(text[loc[4]:loc[5]])
+		if quantityNouns[noun] || strings.HasSuffix(noun, "s") || notSubjectAfter[prev] || strings.HasSuffix(prev, "ing") {
+			continue
+		}
+		if newClause(text[loc[6]:loc[7]]) {
+			continue
+		}
+		verb := strings.ToLower(text[loc[8]:loc[9]])
+		fix := map[string]string{"are": "is", "were": "was", "have": "has"}[verb]
+		out = append(out, Finding{Start: loc[8], End: loc[9], Message: fmt.Sprintf(`the subject is "%s": use "%s", or make it plural`, noun, fix)})
 	}
 	return out
 }
