@@ -30,14 +30,17 @@ It exits with 1 if anything was found, 0 if the files are clean and 2 on error.
 
 | Rule              | Severity | Catches                                              |
 |-------------------|----------|------------------------------------------------------|
-| `comma-splice`    | warning  | "in a map, however this isn't..."                    |
-| `its`             | error    | "got it's start", "its a good idea", "who's outcome" |
+| `comma-splice`    | warning  | "in a map, however this isn't...", "fail, instead we" |
+| `its`             | error    | "got it's start", "at it's finest", "who's outcome"  |
 | `intro-comma`     | warning  | "However if you...", "For example we..."             |
 | `semicolon`       | warning  | "Finally;", "The truth is;", ";" before a list       |
 | `hyphen-compound` | warning  | "a high level design", "take home task"              |
 | `split-word`      | error    | "straight forward", "through-out", "now-a-days"      |
 | `verb-compound`   | warning  | "need to setup", "they workout"                      |
-| `agreement`       | warning  | "There's two ways"                                   |
+| `agreement`       | warning  | "There's two ways", "those situation", "the state of the tests are" |
+| `time-possessive` | error    | "an hours drive", "two weeks notice"                 |
+| `redundant-unit`  | error    | "20% percent", "$5 dollars"                          |
+| `idiom`           | error    | "came under heat", "case and point"                  |
 | `apostrophe`      | error    | "want's", "this let's you"                           |
 | `possessive`      | hint     | "the teams ability"                                  |
 | `then-than`       | error    | "better then"                                        |
@@ -54,7 +57,7 @@ It exits with 1 if anything was found, 0 if the files are clean and 2 on error.
 | `weak-opener`     | info     | Sentences opening "So", "But", "Also", "Now"… (a warning in a section's first paragraph) |
 | `i-first-sentence`| error    | A post or its Summary opening with "I"               |
 | `spelling`        | error    | recieve, habbit, tricker, dependant...               |
-| `proper-noun`     | warning  | python, Github, Linkedin, kubernetes...              |
+| `proper-noun`     | warning  | python, Github, kubernetes, "twitch streamer"...     |
 | `british`         | warning  | color, modeling, -ize (not in quotes or blockquotes) |
 | `repeated-word`   | error    | "good be be familiar"                                |
 
